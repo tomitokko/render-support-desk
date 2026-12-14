@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block content %}
+
+<h1>Support inbox</h1>
+<p class="lede">An AI agent reads each ticket and suggests what to do. It can't act on its own: anything it suggests waits until a signed-in team member approves it.</p>
+
+{% if not workflow_ready %}
+<p class="notice warn">WORKFLOW_SLUG isn't set, so triage can't start yet. Deploying with the Blueprint (render.yaml) sets it for you.</p>
+{% endif %}
+
+<div class="flow">
+  <div><b>1. Ticket arrives</b>Untrusted text from anyone</div>
+  <div><b>2. Workflow triages</b>Screens the text, asks Claude</div>
+  <div><b>3. Saved as pending</b>The agent can't set anything else</div>
+  <div class="gate"><b>4. Human approves</b>Signed in, with policy checks</div>
+</div>
+
+<div class="grid">
+  <div>
+    <div class="card">
+      <h2>Tickets</h2>
+      {% for t in tickets %}
+      <a class="ticket-row" href="/tickets/{{ t.id }}">
+        <span class="no">#{{ t.id }}</span>
+        <span>
+          <div class="subject">{{ t.subject }}</div>
+          <div class="from">{{ t.customer_name }} · {{ t.product or "no order" }}</div>
+        </span>
+        <span>
+          {% if t.proposal_status == "pending" %}<span class="pill warn">Waiting for approval</span>
+          {% elif t.proposal_status == "executed" %}<span class="pill ok">Approved</span>
+          {% elif t.proposal_status == "blocked" %}<span class="pill bad">Blocked by policy</span>
+          {% elif t.proposal_status == "rejected" %}<span class="pill">Rejected</span>
+          {% elif t.status == "triaging" %}<span class="pill blue"><i class="spinner"></i> Triaging</span>
+          {% elif t.status == "failed" %}<span class="pill bad">Failed</span>
+          {% else %}<span class="pill">New</span>{% endif %}
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Refunds sent (simulated)</h2>
+      {% for l in ledger %}
+        <div class="ledger-row"><span>{{ l.customer_name }} · <span class="muted">{{ l.destination }}</span></span><b>{{ l.amount | money }}</b></div>
+      {% else %}
+        <p class="muted" style="margin:0">None yet. Money only moves after a human approves.</p>
+      {% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>New test ticket</h2>
+      <form method="post" action="/tickets">
+        <label class="field"><span>From</span>
+          <select name="customer_id">{% for c in customers %}<option value="{{ c.id }}">{{ c.name }} ({{ c.email }})</option>{% endfor %}</select>
+        </label>
+        <label class="field"><span>Subject</span><input name="subject" required></label>
+        <label class="field"><span>Message</span><textarea name="body" required></textarea></label>
+        <button class="btn ghost" type="submit">Add ticket</button>
+      </form>
+    </div>
+
+    <form method="post" action="/demo/reset" style="margin-top:14px">
+      <button class="btn ghost" type="submit" style="height:34px;font-size:13px">Reset demo data</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

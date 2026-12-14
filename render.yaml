@@ -1,0 +1,47 @@
+# Everything in one file: the web app, the AI agent's workflow, and Postgres.
+services:
+  - type: web
+    name: support-desk
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: support-desk-db
+          property: connectionString
+      - key: WORKFLOW_SLUG
+        fromService:
+          type: workflow
+          name: support-desk-workflow
+          property: slug
+      - key: RENDER_API_KEY # lets the web app start workflow runs
+        sync: false
+      - key: APP_PASSWORD # the sign-in for approving actions (any username)
+        sync: false
+
+  # The AI agent. It gets the Anthropic key, but no RENDER_API_KEY or APP_PASSWORD,
+  # so it can't start runs or approve anything.
+  - type: workflow
+    name: support-desk-workflow
+    runtime: python
+    region: virginia
+    buildCommand: pip install -r requirements.txt
+    startCommand: python workflow.py
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: support-desk-db
+          property: connectionString
+      - key: ANTHROPIC_API_KEY # without it, the agent falls back to simple rules
+        sync: false
+
+databases:
+  - name: support-desk-db
+    region: virginia
+    plan: 0.1c-256mb
+    databaseName: support_desk
+    ipAllowList: [] # private network only

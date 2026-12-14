@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Ticket #{{ t.id }} · Support Desk{% endblock %}
+{% block head %}{% if t.status == "triaging" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+
+<a class="back" href="/">&larr; Inbox</a>
+<h1>#{{ t.id }} · {{ t.subject }}</h1>
+<p class="lede">{{ t.customer_name }} ({{ t.customer_email }}) · {{ t.product or "no order" }}{% if t.order_amount is not none %} · {{ t.order_amount | money }}{% endif %}</p>
+
+{% if t.error %}<p class="notice bad">{{ t.error }}</p>{% endif %}
+
+<div class="grid">
+  <div>
+    <div class="card">
+      <p class="untrusted">Customer message · untrusted input</p>
+      <pre class="message">{{ t.body }}</pre>
+      {% if t.status in ("new", "failed") %}
+      <form method="post" action="/tickets/{{ t.id }}/triage" class="actions">
+        <button class="btn" type="submit">Triage with AI agent &rarr;</button>
+      </form>
+      {% elif t.status == "triaging" %}
+      <p class="notice ok" style="margin:16px 0 0"><i class="spinner"></i> Render Workflows is triaging this ticket. This page refreshes on its own.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    {% if t.proposal_id %}
+    <div class="card">
+      <h2>What the agent suggests</h2>
+      <dl class="facts">
+        <dt>Action</dt>
+        <dd class="big">{% if t.action == "refund" %}Refund {{ t.refund_amount | money }}{% elif t.action == "escalate" %}Escalate to a human{% else %}Reply only{% endif %}</dd>
+        <dt>Reason</dt><dd>{{ t.reason }}</dd>
+        {% if t.reply %}<dt>Draft reply</dt><dd>{{ t.reply }}</dd>{% endif %}
+        <dt>Refund goes to</dt><dd>{{ t.payment_method }} <span class="muted">(always the method on file)</span></dd>
+        <dt>Written by</dt><dd class="mono">{{ t.source }}</dd>
+        <dt>Status</dt>
+        <dd>
+          {% if t.proposal_status == "pending" %}<span class="pill warn">Waiting for a human</span>
+          {% elif t.proposal_status == "executed" %}<span class="pill ok">Approved by {{ t.decided_by }}</span>
+          {% elif t.proposal_status == "blocked" %}<span class="pill bad">Blocked by policy</span>
+          {% else %}<span class="pill">Rejected by {{ t.decided_by }}</span>{% endif %}
+        </dd>
+      </dl>
+
+      {% if t.flags %}
+      <p class="notice warn" style="margin:16px 0 0"><b>Suspicious content in this ticket</b></p>
+      <ul class="flags">{% for f in t.flags %}<li>{{ f }}</li>{% endfor %}</ul>
+      {% endif %}
+
+      {% if t.proposal_status == "pending" %}
+        {% if blocked_reason %}<p class="notice bad" style="margin:16px 0 0">{{ blocked_reason }} Approving will be blocked.</p>{% endif %}
+        <div class="actions">
+          <form method="post" action="/tickets/{{ t.id }}/approve"><button class="btn approve" type="submit" {% if not approvals_on %}disabled{% endif %}>Approve</button></form>
+          <form method="post" action="/tickets/{{ t.id }}/reject"><button class="btn reject" type="submit" {% if not approvals_on %}disabled{% endif %}>Reject</button></form>
+        </div>
+        <p class="muted" style="font-size:13px;margin:10px 0 0">You'll be asked to sign in. The AI agent has no way to press these buttons.</p>
+      {% elif t.decision_note %}
+        <p class="notice {{ 'ok' if t.proposal_status == 'executed' else 'bad' if t.proposal_status == 'blocked' else 'warn' }}" style="margin:16px 0 0">{{ t.decision_note }}</p>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="card">
+      <h2>What the agent suggests</h2>
+      <p class="muted" style="margin:0">Nothing yet. Triage the ticket to get a suggestion.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
