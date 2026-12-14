@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Ticket #{{ t.id }} · Support Desk{% endblock %}
-{% block head %}{% if t.status == "triaging" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block title %}Ticket #{{ t.id }} · Goated Support{% endblock %}
+{% block head %}{% if t.status == "triaging" or (drill and drill.status == "running") %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block content %}
 
 <a class="back" href="/">&larr; Inbox</a>
 <h1>#{{ t.id }} · {{ t.subject }}</h1>
-<p class="lede">{{ t.customer_name }} ({{ t.customer_email }}) · {{ t.product or "no order" }}{% if t.order_amount is not none %} · {{ t.order_amount | money }}{% endif %}</p>
+<p class="lede">{{ t.customer_name }} ({{ t.customer_email }}) · {{ t.product or "no booking" }}{% if t.order_amount is not none %} · {{ t.order_amount | money }}{% endif %}</p>
 
 {% if t.error %}<p class="notice bad">{{ t.error }}</p>{% endif %}
 
@@ -16,10 +16,24 @@
       <pre class="message">{{ t.body }}</pre>
       {% if t.status in ("new", "failed") %}
       <form method="post" action="/tickets/{{ t.id }}/triage" class="actions">
-        <button class="btn" type="submit">Triage with AI agent &rarr;</button>
+        <button class="btn" type="submit">Triage with Billy &rarr;</button>
       </form>
       {% elif t.status == "triaging" %}
-      <p class="notice ok" style="margin:16px 0 0"><i class="spinner"></i> Render Workflows is triaging this ticket. This page refreshes on its own.</p>
+      <p class="notice ok" style="margin:16px 0 0"><i class="spinner"></i> Billy is triaging this ticket in a Render Workflow. This page refreshes on its own.</p>
+      {% endif %}
+    </div>
+
+    <div class="card" id="drill">
+      <h2>Attack drill · Render Sandbox</h2>
+      <p class="muted" style="margin:0 0 12px;font-size:14px">Assume Billy is completely fooled and runs what this ticket asks, inside a sandbox that can only reach Goated's API. Billy's key never enters the sandbox.</p>
+      {% if drill %}
+        {% if drill.status == "running" %}<p class="notice ok" style="margin:0"><i class="spinner"></i> Running in a fresh sandbox…</p>
+        {% else %}<pre class="terminal">{{ drill.output }}</pre>{% endif %}
+      {% endif %}
+      {% if not drill or drill.status != "running" %}
+      <form method="post" action="/tickets/{{ t.id }}/drill" class="actions">
+        <button class="btn ghost" type="submit" {% if not drill_ready %}disabled title="Needs RENDER_API_KEY and AGENT_API_TOKEN on Render"{% endif %}>Run attack drill</button>
+      </form>
       {% endif %}
     </div>
   </div>
@@ -27,7 +41,7 @@
   <div>
     {% if t.proposal_id %}
     <div class="card">
-      <h2>What the agent suggests</h2>
+      <h2>What Billy suggests</h2>
       <dl class="facts">
         <dt>Action</dt>
         <dd class="big">{% if t.action == "refund" %}Refund {{ t.refund_amount | money }}{% elif t.action == "escalate" %}Escalate to a human{% else %}Reply only{% endif %}</dd>
@@ -55,14 +69,14 @@
           <form method="post" action="/tickets/{{ t.id }}/approve"><button class="btn approve" type="submit" {% if not approvals_on %}disabled{% endif %}>Approve</button></form>
           <form method="post" action="/tickets/{{ t.id }}/reject"><button class="btn reject" type="submit" {% if not approvals_on %}disabled{% endif %}>Reject</button></form>
         </div>
-        <p class="muted" style="font-size:13px;margin:10px 0 0">You'll be asked to sign in. The AI agent has no way to press these buttons.</p>
+        <p class="muted" style="font-size:13px;margin:10px 0 0">You'll be asked to sign in. Billy has no way to press these buttons.</p>
       {% elif t.decision_note %}
         <p class="notice {{ 'ok' if t.proposal_status == 'executed' else 'bad' if t.proposal_status == 'blocked' else 'warn' }}" style="margin:16px 0 0">{{ t.decision_note }}</p>
       {% endif %}
     </div>
     {% else %}
     <div class="card">
-      <h2>What the agent suggests</h2>
+      <h2>What Billy suggests</h2>
       <p class="muted" style="margin:0">Nothing yet. Triage the ticket to get a suggestion.</p>
     </div>
     {% endif %}

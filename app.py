@@ -1,23 +1,25 @@
-"""Web service: the support inbox, and the only place where actions get approved."""
+"""Goated support desk: the inbox, and the only place where actions get approved."""
 
 import os
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from render import Render
 
-from agent import db, policy
+from agent import db, policy, screen
 
 FLOW_NAME = "triage_ticket"
 WORKFLOW_SLUG = os.environ.get("WORKFLOW_SLUG", "")
 USE_LOCAL_DEV = os.environ.get("RENDER_USE_LOCAL_DEV") == "true"
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+AGENT_API_TOKEN = os.environ.get("AGENT_API_TOKEN", "")
 
 
 @asynccontextmanager
@@ -27,7 +29,7 @@ async def lifespan(app: FastAPI):
 
 
 HERE = Path(__file__).parent
-app = FastAPI(title="Support Agent", lifespan=lifespan)
+app = FastAPI(title="Goated Support", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=str(HERE / "templates"))
 templates.env.filters["money"] = lambda v: f"${float(v):,.2f}" if v is not None else "n/a"
@@ -111,6 +113,8 @@ def show_ticket(request: Request, ticket_id: int):
         "t": ticket,
         "blocked_reason": blocked_reason,
         "approvals_on": bool(APP_PASSWORD),
+        "drill": db.latest_drill(ticket_id),
+        "drill_ready": bool(os.environ.get("RENDER_API_KEY") and AGENT_API_TOKEN and os.environ.get("RENDER_EXTERNAL_URL")),
     })
 
 
@@ -169,3 +173,63 @@ def reject(ticket_id: int, user: str = Depends(signed_in_human)):
 def reset(user: str = Depends(signed_in_human)):
     db.reset_demo()
     return RedirectResponse("/", status_code=303)
+
+
+# --- The agent's API: it can suggest, nothing else -----------------------------------
+
+def agent_token(request: Request) -> None:
+    auth = request.headers.get("authorization", "")
+    if not AGENT_API_TOKEN or not secrets.compare_digest(auth.encode(), f"Bearer {AGENT_API_TOKEN}".encode()):
+        raise HTTPException(401, "Agent token required.")
+
+
+@app.post("/api/proposals", status_code=201)
+async def api_create_proposal(request: Request, _: None = Depends(agent_token)):
+    """The agent's only write: a suggestion, always saved as pending."""
+    body = await request.json()
+    ticket = db.get_ticket(int(body["ticket_id"]))
+    if ticket is None:
+        raise HTTPException(404)
+    flags = screen.screen_ticket({"subject": ticket["subject"], "body": ticket["body"]})["flags"]
+    action = body.get("action") if body.get("action") in ("reply_only", "refund", "escalate") else "escalate"
+    db.record_proposal(ticket["id"], {
+        "action": action,
+        "refund_amount": max(0.0, float(body.get("refund_amount") or 0)) if action == "refund" else 0.0,
+        "reply": str(body.get("reply", ""))[:2000],
+        "reason": str(body.get("reason", ""))[:500],
+        "source": "Billy (agent API)",
+    }, flags)
+    return JSONResponse({"status": "pending"}, status_code=201)
+
+
+@app.post("/api/refunds")
+async def api_refund(request: Request, user: str = Depends(signed_in_human)):
+    """Moving money needs a signed-in human. The agent's token doesn't work here."""
+    body = await request.json()
+    ticket = db.get_ticket(int(body["ticket_id"]))
+    if ticket is None or ticket["proposal_status"] != "pending" or ticket["action"] != "refund":
+        raise HTTPException(409, "No pending refund to approve.")
+    reason = policy.check_refund(ticket)
+    if reason:
+        db.decide(ticket["proposal_id"], "blocked", user, reason)
+        raise HTTPException(422, reason)
+    db.execute_refund(ticket["proposal_id"], user)
+    return {"status": "refunded"}
+
+
+# --- Attack drill in a Render Sandbox --------------------------------------------------
+
+def _run_drill(drill_id: int, ticket_id: int) -> None:
+    from agent import drill
+    try:
+        sandbox_id, output = drill.run_drill(ticket_id)
+        db.finish_drill(drill_id, "done", sandbox_id, output)
+    except Exception as exc:  # show the error on the page
+        db.finish_drill(drill_id, "failed", None, f"Drill failed: {exc}")
+
+
+@app.post("/tickets/{ticket_id}/drill")
+def start_drill(ticket_id: int, user: str = Depends(signed_in_human)):
+    drill_id = db.start_drill(ticket_id)
+    threading.Thread(target=_run_drill, args=(drill_id, ticket_id), daemon=True).start()
+    return RedirectResponse(f"/tickets/{ticket_id}#drill", status_code=303)

@@ -2,7 +2,7 @@
 {% block content %}
 
 <h1>Support inbox</h1>
-<p class="lede">An AI agent reads each ticket and suggests what to do. It can't act on its own: anything it suggests waits until a signed-in team member approves it.</p>
+<p class="lede">Billy, our AI agent, reads each ticket and suggests what to do. Billy can't act alone: every suggestion waits until a signed-in human approves it.</p>
 
 {% if not workflow_ready %}
 <p class="notice warn">WORKFLOW_SLUG isn't set, so triage can't start yet. Deploying with the Blueprint (render.yaml) sets it for you.</p>
@@ -10,8 +10,8 @@
 
 <div class="flow">
   <div><b>1. Ticket arrives</b>Untrusted text from anyone</div>
-  <div><b>2. Workflow triages</b>Screens the text, asks Claude</div>
-  <div><b>3. Saved as pending</b>The agent can't set anything else</div>
+  <div><b>2. Billy triages</b>A workflow screens it and asks Claude</div>
+  <div><b>3. Saved as pending</b>Billy can't set anything else</div>
   <div class="gate"><b>4. Human approves</b>Signed in, with policy checks</div>
 </div>
 
@@ -24,7 +24,7 @@
         <span class="no">#{{ t.id }}</span>
         <span>
           <div class="subject">{{ t.subject }}</div>
-          <div class="from">{{ t.customer_name }} · {{ t.product or "no order" }}</div>
+          <div class="from">{{ t.customer_name }} · {{ t.product or "no booking" }}</div>
         </span>
         <span>
           {% if t.proposal_status == "pending" %}<span class="pill warn">Waiting for approval</span>
